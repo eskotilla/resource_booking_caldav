@@ -60,9 +60,14 @@ class CaldavClient:
     """Minimal CalDAV client for the Odoo -> CalDAV publishing engine.
 
     It only implements the operations the sync engine needs: managing
-    calendar collections and their VEVENT items. Authentication is HTTP
-    Basic with a service account. Requests are bounded by a timeout and
-    are not retried: the caller (a cron) retries on the next cycle.
+    calendar collections and their VEVENT items. The service identity is
+    carried by the ``X-Remote-User`` header (what Radicale's
+    ``http_x_remote_user`` backend reads); when a password is configured,
+    HTTP Basic credentials are sent as well so the same client also works
+    through a reverse proxy that validates them (nginx ``auth_request``
+    against the ``/caldav_auth`` endpoint). Requests are bounded by a
+    timeout and are not retried: the caller (a cron) retries on the next
+    cycle.
     """
 
     def __init__(self, server_url, login, password, timeout=10.0):
@@ -83,10 +88,19 @@ class CaldavClient:
 
     def _request(self, method, path, expect=(200,), **kwargs):
         kwargs.setdefault("timeout", self.timeout)
+        headers = dict(kwargs.pop("headers", None) or {})
+        # Radicale's http_x_remote_user backend takes the identity from
+        # this header. Requests relayed by the reverse proxy get the
+        # header overwritten with the identity validated by Odoo, so
+        # sending it is safe in both topologies (direct connection and
+        # through the proxy, where the Basic credentials are validated
+        # instead).
+        headers.setdefault("X-Remote-User", self.login)
         response = requests.request(
             method,
             self._url(path),
-            auth=(self.login, self.password),
+            auth=(self.login, self.password) if self.password else None,
+            headers=headers,
             **kwargs,
         )
         if response.status_code not in expect:
