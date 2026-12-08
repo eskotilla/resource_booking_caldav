@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Copyright 2026 Altha Studio
+     License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl). -->
+<odoo>
+    <record id="res_config_settings_view_form_caldav" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.resource.booking.caldav</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form" />
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app
+                    data-string="Resource Booking CalDAV"
+                    string="Resource Booking CalDAV"
+                    name="resource_booking_caldav"
+                >
+                    <block title="CalDAV Synchronization" name="caldav">
+                        <setting
+                            string="CalDAV Synchronization"
+                            help="Publish resource booking calendars to a CalDAV server so smartphones can read them. Odoo remains the source of truth: calendars are read-only for external clients."
+                            id="caldav_sync_setting"
+                        >
+                            <field name="caldav_sync_enabled" />
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+</odoo>

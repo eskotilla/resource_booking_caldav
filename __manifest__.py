@@ -1,0 +1,21 @@
+# Copyright 2026 Altha Studio
+# License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
+
+{
+    "name": "Resource Booking CalDAV",
+    "summary": "Optional CalDAV synchronization for resource bookings",
+    "version": "20.0.1.0.0",
+    "development_status": "Alpha",
+    "category": "Appointments",
+    "website": "https://github.com/OCA/calendar",
+    "author": "Altha Studio",
+    "maintainers": [],
+    "license": "AGPL-3",
+    "application": False,
+    "installable": True,
+    "depends": ["resource_booking"],
+    "data": [
+        "views/resource_booking_type_views.xml",
+        "views/res_config_settings_views.xml",
+    ],
+}
