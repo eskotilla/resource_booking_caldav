@@ -17,5 +17,6 @@
     "data": [
         "views/resource_booking_type_views.xml",
         "views/res_config_settings_views.xml",
+        "data/ir_cron_data.xml",
     ],
 }
