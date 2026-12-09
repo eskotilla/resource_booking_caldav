@@ -154,16 +154,24 @@ class CaldavClient:
                 return False
             raise
         # Label the collection so CalDAV clients display it properly.
+        self.set_displayname(path)
+        return True
+
+    def set_displayname(self, path, displayname):
+        """Label an existing collection with PROPPATCH.
+
+        Radicale keeps the display name given at creation time, so renaming
+        the matching booking type needs an explicit PROPPATCH.
+        """
         self._request(
             "PROPPATCH",
-            safe_path,
+            self._safe_path(path),
             expect=(207,),
             headers={"Content-Type": "application/xml; charset=utf-8"},
             data=PROPPATCH_DISPLAYNAME_XML.format(
                 displayname=_xml_escape(displayname)
             ).encode(),
         )
-        return True
 
     def delete_collection(self, path):
         """Delete a calendar collection. Returns False if it does not exist."""

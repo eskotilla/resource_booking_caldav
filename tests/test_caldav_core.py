@@ -79,8 +79,12 @@ class TestCalDAVCore(TransactionCase):
     def test_settings_sync_toggle(self):
         """The settings toggle stores its value in an ir.config_parameter."""
         icp = self.env["ir.config_parameter"].sudo()
+        # Databases already configured for CalDAV have the parameter set.
+        icp.search([("key", "=", "resource_booking_caldav.sync_enabled")]).unlink()
         self.assertFalse(icp.get_bool("resource_booking_caldav.sync_enabled"))
-        settings = self.env["res.config.settings"].create({"caldav_sync_enabled": True})
+        settings = self.env["res.config.settings"].create(
+            {"caldav_sync_enabled": True}
+        )
         settings.set_values()
         self.assertTrue(icp.get_bool("resource_booking_caldav.sync_enabled"))
         # The toggle is read back from the config parameter

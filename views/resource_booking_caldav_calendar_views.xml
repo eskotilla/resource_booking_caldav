@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Copyright 2026 Altha Studio
+     License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl). -->
+<odoo>
+    <record
+        id="resource_booking_caldav_calendar_view_search"
+        model="ir.ui.view"
+    >
+        <field name="name">resource.booking.caldav.calendar.search</field>
+        <field name="model">resource.booking.caldav.calendar</field>
+        <field name="arch" type="xml">
+            <search string="CalDAV Calendars">
+                <field name="name" string="Calendar Name" />
+                <field name="booking_type_id" />
+                <field name="user_id" />
+                <filter
+                    name="filter_shared"
+                    string="Shared calendars"
+                    domain="[('calendar_type', '=', 'shared')]"
+                />
+                <filter
+                    name="filter_personal"
+                    string="Personal calendars"
+                    domain="[('calendar_type', '=', 'personal')]"
+                />
+                <separator />
+                <filter
+                    name="filter_error"
+                    string="With errors"
+                    domain="[('sync_error', '!=', False)]"
+                />
+                <separator />
+                <filter
+                    name="filter_archived"
+                    string="Archived"
+                    domain="[('active', '=', False)]"
+                />
+                <group name="group_by">
+                    <filter
+                        name="group_type"
+                        string="Calendar Type"
+                        context="{'group_by': 'calendar_type'}"
+                    />
+                    <filter
+                        name="group_manager"
+                        string="Manager"
+                        context="{'group_by': 'user_id'}"
+                    />
+                    <filter
+                        name="group_company"
+                        string="Company"
+                        context="{'group_by': 'company_id'}"
+                    />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record
+        id="resource_booking_caldav_calendar_view_tree"
+        model="ir.ui.view"
+    >
+        <field name="name">resource.booking.caldav.calendar.list</field>
+        <field name="model">resource.booking.caldav.calendar</field>
+        <field name="arch" type="xml">
+            <list create="false" edit="false" delete="false">
+                <field name="name" />
+                <field name="calendar_type" widget="badge" />
+                <field name="booking_type_id" optional="show" />
+                <field name="user_id" optional="show" />
+                <field name="event_count" />
+                <field name="last_sync" optional="show" />
+                <field name="sync_error" optional="hide" />
+                <field name="url" widget="url" optional="show" />
+                <field name="company_id" groups="base.group_multi_company" optional="hide" />
+                <control>
+                    <button
+                        name="action_verify"
+                        type="object"
+                        string="Verify on server"
+                        icon="fa-heartbeat"
+                    />
+                </control>
+            </list>
+        </field>
+    </record>
+
+    <record
+        id="resource_booking_caldav_calendar_view_form"
+        model="ir.ui.view"
+    >
+        <field name="name">resource.booking.caldav.calendar.form</field>
+        <field name="model">resource.booking.caldav.calendar</field>
+        <field name="arch" type="xml">
+            <form create="false" delete="false">
+                <header>
+                    <button
+                        name="action_open_url"
+                        type="object"
+                        string="Open URL"
+                        class="btn-primary"
+                        invisible="not url"
+                    />
+                    <button
+                        name="action_verify"
+                        type="object"
+                        string="Verify on server"
+                        groups="resource_booking.group_manager"
+                    />
+                    <button
+                        name="action_sync_now"
+                        type="object"
+                        string="Synchronize now"
+                        invisible="not can_sync"
+                        groups="resource_booking.group_manager"
+                    />
+                </header>
+                <sheet>
+                    <widget
+                        name="web_ribbon"
+                        title="Archived"
+                        bg_color="text-bg-danger"
+                        invisible="active"
+                    />
+                    <div class="oe_title">
+                        <h1><field name="name" nolabel="1" /></h1>
+                    </div>
+                    <group name="main">
+                        <group name="left">
+                            <field name="active" invisible="1" />
+                            <field name="can_sync" invisible="1" />
+                            <field name="calendar_type" />
+                            <field name="booking_type_id" invisible="not booking_type_id" />
+                            <field name="user_id" invisible="not user_id" />
+                            <field
+                                name="company_id"
+                                groups="base.group_multi_company"
+                            />
+                        </group>
+                        <group name="right">
+                            <field name="path" />
+                            <field name="event_count" />
+                            <field name="last_sync" />
+                        </group>
+                    </group>
+                    <group name="status" string="Status" invisible="not sync_error">
+                        <field name="sync_error" nolabel="1" colspan="2" />
+                    </group>
+                    <group name="url" string="Subscription URL">
+                        <field name="url" nolabel="1" colspan="2" widget="url" />
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record
+        id="resource_booking_caldav_calendar_action"
+        model="ir.actions.act_window"
+    >
+        <field name="name">CalDAV Calendars</field>
+        <field name="res_model">resource.booking.caldav.calendar</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="resource_booking_caldav_calendar_view_search" />
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No calendars are published yet
+            </p>
+            <p>
+                Mark a booking type as <b>Publish via CalDAV</b> and run the
+                synchronization: the calendars Odoo publishes appear here with
+                their subscription URL. Organizers also get a personal calendar
+                with their own bookings.
+            </p>
+        </field>
+    </record>
+
+</odoo>

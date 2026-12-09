@@ -1,7 +1,7 @@
 # Copyright 2026 Altha Studio
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
-from odoo import fields, models
+from odoo import _, api, fields, models
 
 
 class ResConfigSettings(models.TransientModel):
@@ -24,21 +24,68 @@ class ResConfigSettings(models.TransientModel):
     caldav_service_login = fields.Char(
         string="Service User",
         default="odoo-service",
-        help="Technical user owning the calendars on the CalDAV server. Odoo "
-        "publishes all collections as this user.",
+        help="Technical user owning the published collections. Its API key, "
+        "with the CalDAV scope, is used to write on the CalDAV server.",
         config_parameter="resource_booking_caldav.service_login",
     )
     caldav_service_password = fields.Char(
-        string="Service Password",
-        help="Password of the service user on the CalDAV server. Stored in "
-        "system parameters; restrict access to your administrators.",
+        string="API Key",
+        help="API key of the service user, with the CalDAV scope.",
         config_parameter="resource_booking_caldav.service_password",
     )
     caldav_base_path = fields.Char(
-        string="Calendars Base Path",
+        string="Root Collection",
         default="/odoo-service",
-        help="Path prefix of the calendars on the CalDAV server. Personal "
-        "calendars live in <base>/users/<login> and shared calendars in "
-        "<base>/shared/<booking type>.",
+        help="Collection where published calendars are created. Shared "
+        "calendars go to <root>/shared, personal ones to <root>/users.",
         config_parameter="resource_booking_caldav.base_path",
     )
+    caldav_public_base_url = fields.Char(
+        string="Public CalDAV URL",
+        help="Base URL calendar clients use to reach the service, including "
+        "the prefix added by the reverse proxy, e.g. "
+        "https://cal.example.com/caldav. Subscription URLs shown on the "
+        "CalDAV calendars are built from it; when empty, the server URL "
+        "above is used instead.",
+        config_parameter="resource_booking_caldav.public_base_url",
+    )
+    caldav_calendar_count = fields.Integer(
+        string="Published Calendars",
+        compute="_compute_caldav_status",
+    )
+    caldav_last_sync = fields.Datetime(
+        string="Last Synchronization",
+        compute="_compute_caldav_status",
+    )
+
+    @api.depends_context("uid")
+    def _compute_caldav_status(self):
+        icp = self.env["ir.config_parameter"].sudo()
+        raw_last_sync = icp.get_str("resource_booking_caldav.last_sync")
+        last_sync = fields.Datetime.from_string(raw_last_sync) if raw_last_sync else False
+        count = self.env["resource.booking.caldav.calendar"].sudo().search_count([])
+        for setting in self:
+            setting.caldav_last_sync = last_sync
+            setting.caldav_calendar_count = count
+
+    def action_open_caldav_calendars(self):
+        """Jump to the calendars published by this instance."""
+        return self.env["ir.actions.actions"]._for_xml_id(
+            "resource_booking_caldav.resource_booking_caldav_calendar_action"
+        )
+
+    def action_sync_caldav_now(self):
+        """Publish the current state of bookings without waiting for the cron."""
+        self.env["resource.booking.caldav.sync"].sudo()._caldav_cron_sync()
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "type": "success",
+                "title": _("CalDAV"),
+                "message": _(
+                    "Calendars synchronized. Check the CalDAV Calendars menu "
+                    "for the published calendars and their URLs."
+                ),
+            },
+        }

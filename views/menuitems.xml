@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Copyright 2026 Altha Studio
+     License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl). -->
+<odoo>
+    <menuitem
+        id="resource_booking_caldav_calendar_menu"
+        name="CalDAV Calendars"
+        parent="resource_booking.resource_booking_type_configuration_menu"
+        action="resource_booking_caldav_calendar_action"
+        sequence="40"
+    />
+</odoo>

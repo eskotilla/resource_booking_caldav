@@ -30,6 +30,50 @@
                                 <field name="caldav_base_path" />
                             </div>
                         </setting>
+                        <setting
+                            string="Public URL"
+                            help="Base URL your calendar clients use, including the prefix added by the reverse proxy. Subscription URLs shown on the CalDAV calendars are built from it."
+                            id="caldav_public_url_setting"
+                        >
+                            <field
+                                name="caldav_public_base_url"
+                                placeholder="https://cal.example.com/caldav"
+                            />
+                        </setting>
+                        <setting
+                            string="Published Calendars"
+                            help="Calendars currently published on the CalDAV server, with their subscription URL."
+                            id="caldav_calendars_setting"
+                        >
+                            <div class="content-group">
+                                <div class="d-flex gap-4">
+                                    <span>
+                                        <field name="caldav_calendar_count" />
+                                        calendar(s)
+                                    </span>
+                                    <span class="text-muted">
+                                        Last sync:
+                                        <field name="caldav_last_sync" />
+                                    </span>
+                                </div>
+                                <div class="mt-2">
+                                    <button
+                                        name="action_open_caldav_calendars"
+                                        type="object"
+                                        string="Manage calendars"
+                                        class="btn-link"
+                                        icon="fa-arrow-right"
+                                    />
+                                    <button
+                                        name="action_sync_caldav_now"
+                                        type="object"
+                                        string="Synchronize now"
+                                        class="btn-link"
+                                        icon="fa-refresh"
+                                    />
+                                </div>
+                            </div>
+                        </setting>
                     </block>
                 </app>
             </xpath>

@@ -10,6 +10,10 @@
             <xpath expr="//group[@name='combinations']" position="after">
                 <group name="caldav" string="CalDAV">
                     <field name="caldav_published" />
+                    <field
+                        name="caldav_calendar_id"
+                        invisible="not caldav_published"
+                    />
                 </group>
             </xpath>
         </field>

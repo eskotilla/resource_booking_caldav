@@ -101,7 +101,11 @@ class ResourceBookingCalDAVSync(models.AbstractModel):
         ]
 
     def _caldav_targets(self, config):
-        """Compute (path, display_name, bookings) triples to publish."""
+        """Compute (path, display_name, bookings, origin) tuples to publish.
+
+        ``origin`` describes what the calendar comes from, so the published
+        state can be registered on ``resource.booking.caldav.calendar``.
+        """
         BookingType = self.env["resource.booking.type"].sudo()
         Booking = self.env["resource.booking"].sudo()
         targets = []
@@ -118,6 +122,11 @@ class ResourceBookingCalDAVSync(models.AbstractModel):
                     self._caldav_shared_path(config, booking_type),
                     booking_type.name,
                     bookings,
+                    {
+                        "calendar_type": "shared",
+                        "booking_type_id": booking_type.id,
+                        "company_id": booking_type.company_id.id,
+                    },
                 )
             )
         # Personal calendars of organizers of relevant bookings.
@@ -131,6 +140,10 @@ class ResourceBookingCalDAVSync(models.AbstractModel):
                     self._caldav_personal_path(config, user.login),
                     _("%(user)s (bookings)", user=user.name),
                     user_bookings,
+                    {
+                        "calendar_type": "personal",
+                        "user_id": user.id,
+                    },
                 )
             )
         return targets
@@ -248,6 +261,58 @@ class ResourceBookingCalDAVSync(models.AbstractModel):
             delete_count += 1
         return put_count, delete_count
 
+    # ------------------------------------------------------------------
+    # Registry of published calendars
+    # ------------------------------------------------------------------
+
+    def _caldav_registry(self):
+        return self.env["resource.booking.caldav.calendar"].sudo()
+
+    def _caldav_register_calendar(
+        self, path, display_name, origin, event_count=None, client=None, error=None
+    ):
+        """Register what Odoo last published on one CalDAV calendar.
+
+        Keeps the published calendars visible from Odoo: where each one is,
+        which booking type or organizer it comes from, how many bookings it
+        holds and when it was synced. When a ``client`` is given, a renamed
+        booking type is propagated to the server, as Radicale keeps the label
+        given when the collection was created.
+        """
+        Calendar = self._caldav_registry()
+        # Archived rows are reused: a path can be published again.
+        calendar = Calendar.with_context(active_test=False).search(
+            [("path", "=", path)], limit=1
+        )
+        values = {
+            "name": display_name,
+            "calendar_type": origin["calendar_type"],
+            "booking_type_id": origin.get("booking_type_id"),
+            "user_id": origin.get("user_id"),
+            "company_id": origin.get("company_id"),
+            "last_sync": fields.Datetime.now(),
+            "sync_error": str(error) if error else False,
+            "active": True,
+        }
+        if event_count is not None:
+            values["event_count"] = event_count
+        if client is not None and calendar and calendar.name != display_name:
+            client.set_displayname(path, display_name)
+        if calendar:
+            calendar.write(values)
+        else:
+            calendar = Calendar.create(dict(values, path=path))
+        return calendar
+
+    def _caldav_archive_calendars(self, paths):
+        """Archive calendars whose collection was removed from the server."""
+        paths = [path.rstrip("/") for path in paths]
+        if not paths:
+            return
+        self._caldav_registry().search([("path", "in", paths)]).write(
+            {"active": False}
+        )
+
     def _caldav_clean_orphan_collections(self, client, config):
         """Delete collections that no longer have a publishing target."""
         deleted = []
@@ -320,10 +385,17 @@ class ResourceBookingCalDAVSync(models.AbstractModel):
                     error=error,
                 )
             ) from error
-        for path, display_name, bookings in self._caldav_targets(config):
+        for path, display_name, bookings, origin in self._caldav_targets(config):
             try:
                 put_count, delete_count = self._caldav_sync_collection(
                     client, config, path, display_name, bookings
+                )
+                self._caldav_register_calendar(
+                    path,
+                    display_name,
+                    origin,
+                    event_count=len(bookings),
+                    client=client,
                 )
                 _logger.info(
                     "CalDAV sync %s: %d event(s) published, %d removed.",
@@ -334,6 +406,9 @@ class ResourceBookingCalDAVSync(models.AbstractModel):
             except (CaldavError, OSError) as error:
                 failures += 1
                 _logger.error("CalDAV sync failed for %s: %s", path, error)
+                self._caldav_register_calendar(
+                    path, display_name, origin, error=error
+                )
         try:
             deleted = self._caldav_clean_orphan_collections(client, config)
         except (CaldavError, OSError) as error:
@@ -342,6 +417,10 @@ class ResourceBookingCalDAVSync(models.AbstractModel):
             _logger.error("CalDAV orphan cleanup failed: %s", error)
         if deleted:
             _logger.info("CalDAV orphan collections removed: %s", ", ".join(deleted))
+            self._caldav_archive_calendars(deleted)
+        self.env["ir.config_parameter"].sudo().set_str(
+            f"{ICP_PREFIX}last_sync", fields.Datetime.to_string(fields.Datetime.now())
+        )
         if failures:
             raise UserError(
                 _(

@@ -4,7 +4,7 @@
 {
     "name": "Resource Booking CalDAV",
     "summary": "Optional CalDAV synchronization for resource bookings",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.1.0",
     "development_status": "Alpha",
     "category": "Appointments",
     "website": "https://github.com/OCA/calendar",
@@ -15,7 +15,10 @@
     "installable": True,
     "depends": ["resource_booking"],
     "data": [
+        "security/ir.access.csv",
         "views/resource_booking_type_views.xml",
+        "views/resource_booking_caldav_calendar_views.xml",
+        "views/menuitems.xml",
         "views/res_config_settings_views.xml",
         "data/ir_cron_data.xml",
     ],

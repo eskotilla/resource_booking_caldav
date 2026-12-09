@@ -17,3 +17,9 @@ To configure this module, you need to:
    only needed when the engine reaches the server through the reverse
    proxy instead, in which case it must be a valid *CalDAV* API key of
    the service user.
+5. Set *Public URL* to the address calendar clients use. When the server
+   is reached through a reverse proxy under a path prefix, that URL
+   includes the prefix, e.g. `https://caldav.example.com/caldav`. It is
+   only used to build the subscription URLs shown under *Resource
+   Bookings > Configuration > CalDAV Calendars*; leave it empty to
+   reuse *CalDAV Server URL*.
