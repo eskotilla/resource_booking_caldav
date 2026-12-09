@@ -41,6 +41,11 @@ class CalDAVSyncTest(TransactionCase):
         icp.set_bool(f"{caldav_sync.ICP_PREFIX}sync_enabled", True)
         icp.set_str(f"{caldav_sync.ICP_PREFIX}server_url", "http://caldav.local")
         icp.set_str(f"{caldav_sync.ICP_PREFIX}service_password", "s3cret")
+        # The URL is derived from the public base URL when set: start from a
+        # known state so tests do not depend on the database configuration.
+        icp.search(
+            [("key", "=", f"{caldav_sync.ICP_PREFIX}public_base_url")]
+        ).unlink()
         # A database that already uses CalDAV brings its own published booking
         # types and registered calendars: tests need a deterministic set.
         self.env["resource.booking.type"].search([]).filtered(
