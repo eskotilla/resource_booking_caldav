@@ -154,7 +154,7 @@ class CaldavClient:
                 return False
             raise
         # Label the collection so CalDAV clients display it properly.
-        self.set_displayname(path)
+        self.set_displayname(path, displayname)
         return True
 
     def set_displayname(self, path, displayname):

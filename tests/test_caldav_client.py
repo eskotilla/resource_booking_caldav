@@ -63,3 +63,26 @@ class TestCaldavClientAuth(TransactionCase):
             kwargs["headers"]["Content-Type"], "application/xml; charset=utf-8"
         )
         self.assertEqual(kwargs["headers"]["X-Remote-User"], "odoo-service")
+
+    def test_ensure_calendar_labels_new_collection(self):
+        """Creating a calendar must PROPPATCH its display name.
+
+        Regression test: the PROPPATCH call used to miss the display name
+        argument, so freshly created collections reached the server
+        unlabeled (and the sync crashed against a real Radicale).
+        """
+
+        def fake_request(method, url, **kwargs):
+            status = 201 if method == "MKCALENDAR" else 207
+            return mock.Mock(status_code=status, text="", content=b"")
+
+        self.requests.request.side_effect = fake_request
+        created = self._client().ensure_calendar("/odoo-service/shared/1", "My Room")
+        self.assertTrue(created)
+        proppatch = [
+            call
+            for call in self.requests.request.call_args_list
+            if call.args[0] == "PROPPATCH"
+        ]
+        self.assertEqual(len(proppatch), 1)
+        self.assertIn(b"My Room", proppatch[0].kwargs["data"])
