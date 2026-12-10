@@ -4,7 +4,7 @@
 {
     "name": "Resource Booking CalDAV",
     "summary": "Optional CalDAV synchronization for resource bookings",
-    "version": "20.0.1.1.0",
+    "version": "20.0.2.0.0",
     "development_status": "Alpha",
     "category": "Appointments",
     "website": "https://github.com/OCA/calendar",

@@ -10,10 +10,20 @@
             <xpath expr="//group[@name='combinations']" position="after">
                 <group name="caldav" string="CalDAV">
                     <field name="caldav_published" />
-                    <field
-                        name="caldav_calendar_id"
+                    <label
+                        for="caldav_calendar_count"
                         invisible="not caldav_published"
                     />
+                    <div invisible="not caldav_published">
+                        <field name="caldav_calendar_count" nolabel="1" />
+                        <button
+                            name="action_open_caldav_calendars"
+                            type="object"
+                            string="Open the published calendars"
+                            class="btn btn-link"
+                            icon="fa fa-calendar"
+                        />
+                    </div>
                 </group>
             </xpath>
         </field>

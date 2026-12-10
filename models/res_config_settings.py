@@ -35,9 +35,12 @@ class ResConfigSettings(models.TransientModel):
     )
     caldav_base_path = fields.Char(
         string="Root Collection",
-        default="/odoo-service",
-        help="Collection where published calendars are created. Shared "
-        "calendars go to <root>/shared, personal ones to <root>/users.",
+        help="Optional collection holding all published calendars, e.g. "
+        "/company. Leave it empty: calendar clients discover the calendars "
+        "of a user through the calendar home found at /<login>, and a root "
+        "collection would move the homes one level down, where clients no "
+        "longer find them. Only use it when every client subscribes to the "
+        "calendars by URL.",
         config_parameter="resource_booking_caldav.base_path",
     )
     caldav_public_base_url = fields.Char(
@@ -62,7 +65,9 @@ class ResConfigSettings(models.TransientModel):
     def _compute_caldav_status(self):
         icp = self.env["ir.config_parameter"].sudo()
         raw_last_sync = icp.get_str("resource_booking_caldav.last_sync")
-        last_sync = fields.Datetime.from_string(raw_last_sync) if raw_last_sync else False
+        last_sync = False
+        if raw_last_sync:
+            last_sync = fields.Datetime.from_string(raw_last_sync)
         count = self.env["resource.booking.caldav.calendar"].sudo().search_count([])
         for setting in self:
             setting.caldav_last_sync = last_sync

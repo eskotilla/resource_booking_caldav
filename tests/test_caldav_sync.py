@@ -17,27 +17,55 @@ STALE_VCALENDAR = (
     "END:VCALENDAR\r\n"
 )
 
-# Realistic Radicale 3.x XML responses (namespaces matter).
-PROPFIND_CHILDREN_XML = """<?xml version="1.0" encoding="utf-8"?>
+# Realistic Radicale 3.x XML responses (namespaces matter). A depth-1 PROPFIND
+# lists the collection it was made on together with its children. The calendar
+# home of a user is a first-level plain collection, which is what makes it a
+# principal that calendar clients can discover.
+PROPFIND_ROOT_XML = """<?xml version="1.0" encoding="utf-8"?>
 <multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <response>
-    <href>/odoo-service/shared/</href>
+    <href>/</href>
     <propstat>
       <prop><resourcetype><collection /></resourcetype></prop>
       <status>HTTP/1.1 200 OK</status>
     </propstat>
   </response>
   <response>
-    <href>/odoo-service/shared/11/</href>
+    <href>/jdoe/</href>
     <propstat>
-      <prop><resourcetype>
-        <C:calendar /><collection />
-      </resourcetype></prop>
+      <prop><resourcetype><principal /><collection /></resourcetype>
+      <displayname>Jane Doe</displayname></prop>
       <status>HTTP/1.1 200 OK</status>
     </propstat>
   </response>
   <response>
-    <href>/odoo-service/shared/11/some-event.ics</href>
+    <href>/odoo-service/</href>
+    <propstat>
+      <prop><resourcetype><principal /><collection /></resourcetype></prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+</multistatus>
+"""
+
+PROPFIND_HOME_XML = """<?xml version="1.0" encoding="utf-8"?>
+<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+  <response>
+    <href>/jdoe/</href>
+    <propstat>
+      <prop><resourcetype><principal /><collection /></resourcetype></prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/jdoe/shared-11/</href>
+    <propstat>
+      <prop><resourcetype><C:calendar /><collection /></resourcetype></prop>
+      <status>HTTP/1.1 200 OK</status>
+    </propstat>
+  </response>
+  <response>
+    <href>/jdoe/shared-11/some-event.ics</href>
     <propstat>
       <prop><resourcetype /></prop>
       <status>HTTP/1.1 200 OK</status>
@@ -49,7 +77,7 @@ PROPFIND_CHILDREN_XML = """<?xml version="1.0" encoding="utf-8"?>
 CALENDAR_QUERY_XML = """<?xml version="1.0" encoding="utf-8"?>
 <multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <response>
-    <href>/odoo-service/shared/11/event.ics</href>
+    <href>/jdoe/shared-11/event.ics</href>
     <propstat>
       <prop>
         <C:calendar-data>BEGIN:VCALENDAR
@@ -63,7 +91,7 @@ END:VCALENDAR</C:calendar-data>
     </propstat>
   </response>
   <response>
-    <href>/odoo-service/shared/11/dead.ics</href>
+    <href>/jdoe/shared-11/dead.ics</href>
     <propstat>
       <prop><status>HTTP/1.1 404 Not Found</status></prop>
     </propstat>
@@ -79,10 +107,19 @@ class TestCalDAVClientParsers(TransactionCase):
     here with realistic Radicale response bodies.
     """
 
-    def test_parse_child_collections(self):
-        result = caldav_client._parse_child_collections(PROPFIND_CHILDREN_XML.encode())
-        # Only calendar collections, not the parent nor the item.
-        self.assertEqual(result, ["/odoo-service/shared/11"])
+    def test_parse_child_collections_of_the_root(self):
+        result = caldav_client._parse_child_collections(PROPFIND_ROOT_XML.encode(), "/")
+        # Calendar homes are plain collections: the cleanup has to see them to
+        # remove the home of a user without a key.
+        self.assertEqual(result, ["/jdoe", "/odoo-service"])
+
+    def test_parse_child_collections_of_a_home(self):
+        result = caldav_client._parse_child_collections(
+            PROPFIND_HOME_XML.encode(), "/jdoe"
+        )
+        # The calendar inside the home: neither the home itself, which the
+        # server lists together with its children, nor its events.
+        self.assertEqual(result, ["/jdoe/shared-11"])
 
     def test_parse_calendar_query(self):
         result = caldav_client._parse_calendar_query(CALENDAR_QUERY_XML.encode())
@@ -116,6 +153,20 @@ class TestCalDAVSync(CalDAVSyncTest):
         self.assertIn("DTEND:20210301T093000Z", ics)
         # Scheduled (not confirmed) bookings are tentative.
         self.assertIn("STATUS:TENTATIVE", ics)
+
+    def test_uid_uses_the_public_host(self):
+        """UIDs are labelled with the host users see, not the engine host."""
+        icp = self.env["ir.config_parameter"].sudo()
+        icp.set_str(
+            f"{caldav_sync.ICP_PREFIX}public_base_url",
+            "https://agenda.example.com/caldav",
+        )
+        config = self.sync._caldav_get_config()
+        booking = self._make_booking()
+        self.assertEqual(
+            self.sync._caldav_booking_uid(booking, config),
+            f"resource-booking-{booking.id}@agenda.example.com",
+        )
 
     def test_fingerprint_ignores_volatile_properties(self):
         booking = self._make_booking()
@@ -199,12 +250,17 @@ class TestCalDAVSync(CalDAVSyncTest):
         client.put_event.assert_not_called()
 
     def test_cron_publishes_shared_and_personal(self):
+        user = self.users[0]
+        self._grant_caldav_access(user)
         self.rbt.caldav_published = True
         booking = self._make_booking()
         client = self._mock_client()
         self.sync._caldav_cron_sync()
-        shared_path = f"/odoo-service/shared/{self.rbt.id}"
-        personal_path = "/odoo-service/users/user_0"
+        shared_path = self._shared(user, self.rbt)
+        personal_path = self._personal(user)
+        homes = [call.args[0] for call in client.ensure_collection.call_args_list]
+        # The home is a plain collection, created before its calendars.
+        self.assertEqual(homes, [self._home(user)])
         ensured = [call.args[0] for call in client.ensure_calendar.call_args_list]
         self.assertIn(shared_path, ensured)
         self.assertIn(personal_path, ensured)
@@ -214,15 +270,81 @@ class TestCalDAVSync(CalDAVSyncTest):
         put_uids = {call.args[1] for call in client.put_event.call_args_list}
         self.assertEqual(put_uids, {uid})
 
-    def test_cron_skips_unpublished_and_canceled(self):
-        # rbt is not published: no shared collection, but personal still syncs.
+    def test_cron_creates_a_home_for_every_key_holder(self):
+        """A user with a key gets a home even with nothing to publish.
+
+        The home is what a client finds when it authenticates, so it has to
+        exist before there is any calendar inside it.
+        """
+        user = self.users[0]
+        self._grant_caldav_access(user)
+        client = self._mock_client()
+        self.sync._caldav_cron_sync()
+        self.assertEqual(
+            [call.args[0] for call in client.ensure_collection.call_args_list],
+            [self._home(user)],
+        )
+        client.ensure_calendar.assert_not_called()
+        # The home is labeled with the name of its owner.
+        self.assertIn(
+            (self._home(user), user.display_name),
+            [call.args for call in client.set_displayname.call_args_list],
+        )
+
+    def test_cron_copies_shared_calendars_per_home(self):
+        """One copy of a published type per user allowed to see it."""
+        for user in self.users[:2]:
+            self._grant_caldav_access(user)
+        self.rbt.caldav_published = True
         booking = self._make_booking()
         client = self._mock_client()
         self.sync._caldav_cron_sync()
-        shared_path = f"/odoo-service/shared/{self.rbt.id}"
+        uid = f"resource-booking-{booking.id}@caldav.local"
+        put_paths = sorted(call.args[0] for call in client.put_event.call_args_list)
+        # The booking of users[0] lands on both shared copies, and once on
+        # the personal calendar of its organizer.
+        self.assertEqual(
+            put_paths,
+            sorted(
+                [
+                    self._shared(self.users[0], self.rbt),
+                    self._shared(self.users[1], self.rbt),
+                    self._personal(self.users[0]),
+                ]
+            ),
+        )
+        put_uids = {call.args[1] for call in client.put_event.call_args_list}
+        self.assertEqual(put_uids, {uid})
+
+    def test_cron_publishes_no_shared_copy_without_booking_access(self):
+        """Users who cannot read the booking type get no copy of it."""
+        organizer = self.users[0]
+        self._grant_caldav_access(organizer)
+        # A user with a key, but without access to the bookings app.
+        outsider = self.users[1]
+        self._grant_caldav_key(outsider)
+        self.rbt.caldav_published = True
+        self._make_booking()
+        client = self._mock_client()
+        self.sync._caldav_cron_sync()
         ensured = [call.args[0] for call in client.ensure_calendar.call_args_list]
-        self.assertNotIn(shared_path, ensured)
-        self.assertIn("/odoo-service/users/user_0", ensured)
+        self.assertIn(self._shared(organizer, self.rbt), ensured)
+        self.assertNotIn(self._shared(outsider, self.rbt), ensured)
+        # The outsider still gets a home, so they can sign in with no
+        # calendars inside it.
+        self.assertIn(self._home(outsider), [call.args[0] for call in
+                                            client.ensure_collection.call_args_list])
+
+    def test_cron_skips_unpublished_and_canceled(self):
+        # rbt is not published: no shared collection, but personal still syncs.
+        user = self.users[0]
+        self._grant_caldav_access(user)
+        booking = self._make_booking()
+        client = self._mock_client()
+        self.sync._caldav_cron_sync()
+        ensured = [call.args[0] for call in client.ensure_calendar.call_args_list]
+        self.assertNotIn(self._shared(user, self.rbt), ensured)
+        self.assertIn(self._personal(user), ensured)
         # Canceled bookings are not published anywhere.
         booking.action_cancel()
         client.put_event.reset_mock()
@@ -230,11 +352,20 @@ class TestCalDAVSync(CalDAVSyncTest):
         self.sync._caldav_cron_sync()
         put_uids = {call.args[1] for call in client.put_event.call_args_list}
         self.assertNotIn(f"resource-booking-{booking.id}@caldav.local", put_uids)
+        # With no bookings left, the personal calendar becomes an orphan.
+        client = self._mock_client(
+            children={"/": [self._home(user)], self._home(user): [self._personal(user)]}
+        )
+        self.sync._caldav_cron_sync()
+        deleted = [call.args[0] for call in client.delete_collection.call_args_list]
+        self.assertEqual(deleted, [self._personal(user)])
 
     def test_cron_replaces_stale_events(self):
+        user = self.users[0]
+        self._grant_caldav_access(user)
         self.rbt.caldav_published = True
         self._make_booking()
-        shared_path = f"/odoo-service/shared/{self.rbt.id}"
+        shared_path = self._shared(user, self.rbt)
         client = self._mock_client()
         client.query_events.side_effect = lambda path: (
             {STALE_UID: STALE_VCALENDAR} if path == shared_path else {}
@@ -246,6 +377,7 @@ class TestCalDAVSync(CalDAVSyncTest):
     def test_cron_idempotent_after_server_roundtrip(self):
         # The server copy comes back with LF line endings (XML parsers
         # normalize CRLF): an unchanged booking must not be republished.
+        self._grant_caldav_access(self.users[0])
         self.rbt.caldav_published = True
         booking = self._make_booking()
         config = self.sync._caldav_get_config()
@@ -259,21 +391,98 @@ class TestCalDAVSync(CalDAVSyncTest):
         client.delete_event.assert_not_called()
 
     def test_cron_cleans_orphan_collections(self):
+        user = self.users[0]
+        self._grant_caldav_access(user)
         self.rbt.caldav_published = True
         booking = self._make_booking()
-        shared_path = f"/odoo-service/shared/{self.rbt.id}"
-        personal_path = "/odoo-service/users/user_0"
-        client = self._mock_client(children=[shared_path, personal_path])
-        # Unpublish the type and cancel the booking: both collections are orphans.
+        self._mock_client()
+        self.sync._caldav_cron_sync()
+        # Unpublish the type and cancel the booking: both calendars are
+        # orphans, but the home stays (it belongs to the user, not to a type).
         self.rbt.caldav_published = False
         booking.action_cancel()
+        client = self._mock_client(
+            children={
+                "/": [self._home(user)],
+                self._home(user): [
+                    self._shared(user, self.rbt),
+                    self._personal(user),
+                ],
+            }
+        )
         self.sync._caldav_cron_sync()
-        deleted = [call.args[0] for call in client.delete_collection.call_args_list]
-        self.assertEqual(sorted(deleted), sorted([shared_path, personal_path]))
+        deleted = sorted(
+            call.args[0] for call in client.delete_collection.call_args_list
+        )
+        self.assertEqual(
+            deleted, sorted([self._shared(user, self.rbt), self._personal(user)])
+        )
 
-    def test_cron_does_not_touch_healthy_collections(self):
+    def test_cron_removes_the_home_of_a_revoked_key(self):
+        """A key that disappears takes the whole calendar home with it."""
+        user = self.users[0]
+        self._grant_caldav_access(user)
         self.rbt.caldav_published = True
         self._make_booking()
-        client = self._mock_client(children=[f"/odoo-service/shared/{self.rbt.id}"])
+        self._mock_client()
+        self.sync._caldav_cron_sync()
+        self._revoke_caldav_keys()
+        client = self._mock_client(children={"/": [self._home(user)]})
+        self.sync._caldav_cron_sync()
+        deleted = [call.args[0] for call in client.delete_collection.call_args_list]
+        self.assertEqual(deleted, [self._home(user)])
+
+    def test_cron_removes_the_collections_of_the_previous_layout(self):
+        """The home of the service account stays, its contents do not."""
+        login = self.sync._caldav_get_config()["login"]
+        service_home = f"/{login}"
+        client = self._mock_client(
+            children={
+                "/": [service_home],
+                service_home: [
+                    f"{service_home}/shared",
+                    f"{service_home}/shared-1",
+                ],
+            }
+        )
+        self.sync._caldav_cron_sync()
+        deleted = [call.args[0] for call in client.delete_collection.call_args_list]
+        # Radicale recreates the home of the account the engine logs in with on
+        # every request, so what is removed is what earlier versions published
+        # inside it, whatever it is called.
+        self.assertEqual(
+            deleted, [f"{service_home}/shared", f"{service_home}/shared-1"]
+        )
+
+    def test_cron_does_not_touch_healthy_collections(self):
+        user = self.users[0]
+        self._grant_caldav_access(user)
+        self.rbt.caldav_published = True
+        self._make_booking()
+        client = self._mock_client(
+            children={
+                "/": [self._home(user)],
+                self._home(user): [self._shared(user, self.rbt)],
+            }
+        )
         self.sync._caldav_cron_sync()
         client.delete_collection.assert_not_called()
+
+    def test_cron_leaves_foreign_collections_alone(self):
+        """Only the collections Odoo manages are candidates for deletion."""
+        user = self.users[0]
+        self._grant_caldav_access(user)
+        home = self._home(user)
+        client = self._mock_client(
+            children={
+                "/": [home, "/someone-else"],
+                home: [f"{home}/handmade", f"{home}/shared-999999"],
+            }
+        )
+        self.sync._caldav_cron_sync()
+        deleted = [
+            call.args[0] for call in client.delete_collection.call_args_list
+        ]
+        # The copy of a deleted booking type is Odoo's to remove; a hand-made
+        # calendar and the home of another login are not.
+        self.assertEqual(deleted, [f"{home}/shared-999999"])

@@ -15,24 +15,37 @@ class ResourceBookingType(models.Model):
         "calendar, whatever the type. Requires the CalDAV sync to be "
         "enabled in Settings.",
     )
-    caldav_calendar_id = fields.Many2one(
+    caldav_calendar_ids = fields.Many2many(
         comodel_name="resource.booking.caldav.calendar",
-        string="CalDAV Calendar",
-        compute="_compute_caldav_calendar",
-        help="Calendar published on the CalDAV server for this booking type. "
-        "It appears here after the bookings of this type are synchronized.",
+        string="CalDAV Calendars",
+        compute="_compute_caldav_calendar_ids",
+        help="Calendars published on the CalDAV server for this booking "
+        "type: one copy per calendar home, that is, per user allowed to see "
+        "this booking type. They appear here once the bookings of this type "
+        "are synchronized.",
+    )
+    caldav_calendar_count = fields.Integer(
+        string="CalDAV Calendar Count",
+        compute="_compute_caldav_calendar_ids",
     )
 
     @api.depends("caldav_published")
-    def _compute_caldav_calendar(self):
+    def _compute_caldav_calendar_ids(self):
         calendars = self.env["resource.booking.caldav.calendar"].search(
             [("booking_type_id", "in", self.ids)]
         )
-        by_type = {}
-        for calendar in calendars:
-            by_type.setdefault(calendar.booking_type_id.id, calendar)
-        empty = calendars.browse()
         for booking_type in self:
-            booking_type.caldav_calendar_id = by_type.get(
-                booking_type.id, empty
+            booking_type.caldav_calendar_ids = calendars.filtered(
+                lambda calendar: calendar.booking_type_id == booking_type
             )
+            booking_type.caldav_calendar_count = len(booking_type.caldav_calendar_ids)
+
+    def action_open_caldav_calendars(self):
+        """Show the calendars published for this booking type."""
+        self.ensure_one()
+        action = self.env["ir.actions.actions"]._for_xml_id(
+            "resource_booking_caldav.resource_booking_caldav_calendar_action"
+        )
+        action["domain"] = [("booking_type_id", "=", self.id)]
+        action["context"] = {"search_default_group_type": 1}
+        return action

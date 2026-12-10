@@ -11,15 +11,19 @@ class ResourceBookingCalDAVCalendar(models.Model):
     """One CalDAV calendar published by Odoo.
 
     Records are maintained by the synchronization engine: they mirror the
-    calendars Odoo publishes (shared calendars of published booking types and
-    personal calendars of organizers), where they are found, and how many
-    bookings each one holds. They are read-only for users, who use them to
-    know which calendars exist and to get their subscription URL.
+    calendars Odoo publishes, where they are found, and how many bookings
+    each one holds. CalDAV clients only list the calendars of the calendar
+    home of the authenticated user, so Odoo publishes a home per user
+    holding their personal calendar plus one copy of every published
+    booking type they may see: one booking type with three readers appears
+    three times here, and each line carries the subscription URL of one
+    user. They are read-only for users, who use them to know which
+    calendars exist and to get their own subscription URL.
     """
 
     _name = "resource.booking.caldav.calendar"
     _description = "Resource Booking CalDAV Calendar"
-    _order = "calendar_type, name, id"
+    _order = "calendar_type, user_id, name, id"
 
     name = fields.Char(
         string="Calendar Name",
@@ -31,24 +35,30 @@ class ResourceBookingCalDAVCalendar(models.Model):
         required=True,
         readonly=True,
         index=True,
-        help="Path of the collection on the CalDAV server, relative to the "
-        "service root, e.g. /odoo-service/shared/12.",
+        help="Path of the collection on the CalDAV server: the calendar "
+        "home of a user (their login) plus the calendar inside it, e.g. "
+        "/jdoe/personal or /jdoe/shared-12.",
     )
     url = fields.Char(
         string="Subscription URL",
         compute="_compute_url",
         help="URL to subscribe to this calendar, built from the configured "
-        "public base URL of the CalDAV service.",
+        "public base URL of the CalDAV service. Each user subscribes with "
+        "the URL of the calendar in their own calendar home: clients cannot "
+        "read the home of somebody else.",
     )
     calendar_type = fields.Selection(
         selection=[
-            ("shared", "Shared calendar (booking type)"),
-            ("personal", "Personal calendar (organizer)"),
+            ("shared", "Shared calendar"),
+            ("personal", "Personal calendar"),
         ],
         string="Kind",
         required=True,
         readonly=True,
         default="shared",
+        help="Shared calendars publish one booking type and are copied into "
+        "the calendar home of every user allowed to see that type. Personal "
+        "calendars publish the bookings organized by their owner.",
     )
     booking_type_id = fields.Many2one(
         comodel_name="resource.booking.type",
@@ -60,11 +70,14 @@ class ResourceBookingCalDAVCalendar(models.Model):
     )
     user_id = fields.Many2one(
         comodel_name="res.users",
-        string="Organizer",
+        string="Calendar Home",
+        required=True,
         readonly=True,
         index=True,
         ondelete="cascade",
-        help="User whose bookings are published in this personal calendar.",
+        help="User whose calendar home holds this calendar. Its bookings "
+        "are published in their own personal calendar; shared calendars are "
+        "copied into the home of every user allowed to see the booking type.",
     )
     company_id = fields.Many2one(
         comodel_name="res.company",
@@ -101,8 +114,8 @@ class ResourceBookingCalDAVCalendar(models.Model):
         "A CalDAV calendar is already registered for this path.",
     )
     _booking_type_uniq = models.Constraint(
-        "UNIQUE (booking_type_id)",
-        "A booking type publishes only one CalDAV calendar.",
+        "UNIQUE (booking_type_id, user_id)",
+        "A booking type publishes only one calendar per calendar home.",
     )
 
     @api.depends("path")

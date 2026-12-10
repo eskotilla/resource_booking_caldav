@@ -14,6 +14,12 @@
                 <field name="booking_type_id" />
                 <field name="user_id" />
                 <filter
+                    name="filter_mine"
+                    string="My calendars"
+                    domain="[('user_id', '=', uid)]"
+                />
+                <separator />
+                <filter
                     name="filter_shared"
                     string="Shared calendars"
                     domain="[('calendar_type', '=', 'shared')]"
@@ -43,8 +49,13 @@
                     />
                     <filter
                         name="group_manager"
-                        string="Manager"
+                        string="Calendar Home"
                         context="{'group_by': 'user_id'}"
+                    />
+                    <filter
+                        name="group_booking_type"
+                        string="Booking Type"
+                        context="{'group_by': 'booking_type_id'}"
                     />
                     <filter
                         name="group_company"
@@ -169,8 +180,15 @@
             <p>
                 Mark a booking type as <b>Publish via CalDAV</b> and run the
                 synchronization: the calendars Odoo publishes appear here with
-                their subscription URL. Organizers also get a personal calendar
-                with their own bookings.
+                their subscription URL.
+            </p>
+            <p>
+                Every user with a <b>CalDAV</b> API key gets a calendar home
+                on the server, holding their personal calendar and a copy of
+                each shared calendar they can see. Users subscribe to the URL
+                of the calendar in <b>their own</b> home: calendar clients
+                discover their calendars automatically from there, and they
+                cannot read the home of another user.
             </p>
         </field>
     </record>

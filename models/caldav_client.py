@@ -206,7 +206,7 @@ class CaldavClient:
             if error.status_code == 404:
                 return []
             raise
-        return _parse_child_collections(response.content)
+        return _parse_child_collections(response.content, safe_path)
 
     # Items
 
@@ -257,11 +257,18 @@ def _xml_escape(text):
     return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _parse_child_collections(content):
-    """Extract child calendar collection hrefs from a PROPFIND response."""
+def _parse_child_collections(content, path=""):
+    """Extract the hrefs of the child collections of a PROPFIND response.
+
+    Both kinds of child are returned: the calendar homes, which are plain
+    collections (and principals), and the calendars inside them, which carry
+    the resourcetype of the CalDAV namespace. ``path`` is the collection the
+    request was made on, which the server lists together with its children.
+    """
     root = ET.fromstring(content)
     dav = f"{{{DAV_NS}}}"
     caldav = f"{{{CALDAV_NS}}}"
+    requested = path.strip("/")
     result = []
     for response in root.iter(f"{dav}response"):
         href = response.findtext(f"{dav}href") or ""
@@ -271,11 +278,11 @@ def _parse_child_collections(content):
         res_type = propstat.find(f".//{dav}resourcetype")
         if res_type is None:
             continue
-        # The calendar resourcetype is declared in the CALDAV namespace.
         is_collection = any(
-            child.tag in (f"{dav}calendar", f"{caldav}calendar") for child in res_type
+            child.tag in (f"{dav}collection", f"{dav}calendar", f"{caldav}calendar")
+            for child in res_type
         )
-        if is_collection and href.strip("/"):
+        if is_collection and href.strip("/") and href.strip("/") != requested:
             result.append("/" + href.strip("/"))
     return result
 
